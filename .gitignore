@@ -47,3 +47,14 @@ serial_logger.py
 
 # 数据日志
 *.jsonl
+tools/data/
+
+# 个人文档（含姓名/学号，不公开）
+*.docx
+*.doc
+*.pptx
+*.pdf
+
+# 商家资料
+实物获取方式.txt
+需要实物微信扫描微购相册二维码.jpg
