@@ -26,6 +26,8 @@ build*.log
 # Node.js
 node_modules/
 package-lock.json
+# 根目录 package.json 只用于本地生成报告，不参与项目运行
+/package.json
 
 # Python
 __pycache__/

@@ -15,5 +15,10 @@ for /f "tokens=5" %%a in ('netstat -ano ^| findstr /r /c:"LISTENING" ^| findstr 
 )
 timeout /t 1 >nul
 
-"D:\desktopRJ\python\python.exe" "tools\gizwits_web.py"
+python "tools\gizwits_web.py"
+if errorlevel 1 (
+    echo.
+    echo [错误] 未能启动。请确认已安装 Python 3 并勾选了 "Add Python to PATH"
+    echo        首次使用先执行: pip install -r requirements.txt
+)
 pause

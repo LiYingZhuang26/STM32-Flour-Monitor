@@ -1,22 +1,22 @@
 @echo off
-set PY=D:\desktopRJ\python\python.exe
+set PY=python
 set SC=%~dp0tools\gizwits_control.py
 
 :menu
 cls
 echo ==========================================
-echo        ��۳�������� - �ƶ˿������
+echo        面粉厂环境监测 - 云端控制面板
 echo ==========================================
-echo    1. �� RGB ��
-echo    2. �� RGB ��
-echo    3. ������
-echo    4. �ط���
-echo    5. ����ʪ��
-echo    6. �ؼ�ʪ��
-echo    7. �鿴�豸״̬
-echo    0. �˳�
+echo    1. 开 RGB 灯
+echo    2. 关 RGB 灯
+echo    3. 开风扇
+echo    4. 关风扇
+echo    5. 开加湿器
+echo    6. 关加湿器
+echo    7. 查看设备状态
+echo    0. 退出
 echo ==========================================
-set /p choice=���������ֺ󰴻س�:
+set /p choice=请输入数字后按回车:
 
 if "%choice%"=="1" "%PY%" "%SC%" led on
 if "%choice%"=="2" "%PY%" "%SC%" led off
@@ -28,6 +28,6 @@ if "%choice%"=="7" "%PY%" "%SC%"
 if "%choice%"=="0" exit /b
 
 echo.
-echo �ѷ��ͣ���� 5~10 �뿴�����巴Ӧ��
+echo 已发送，请等 5~10 秒看开发板反应。
 pause
 goto menu

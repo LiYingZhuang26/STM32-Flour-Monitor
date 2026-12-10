@@ -81,6 +81,35 @@
 - 数据点：温度、湿度、烟雾、PM2.5、光照（只读上报）；风扇、加湿器、模式（可写下发）
 - 上报周期 2 s，云端可查看历史曲线并下发控制指令
 
+## 本地运行（网页控制台 / 控制脚本）
+
+电脑端脚本用于不依赖手机 App 查看数据、下发控制指令，需要 Python 3.8+ 和可访问机智云开放接口的网络。
+
+安装依赖：
+
+```bash
+pip install -r requirements.txt
+```
+
+启动网页控制台（Windows 也可直接双击 `启动网页控制台.bat`）：
+
+```bash
+python tools/gizwits_web.py
+```
+
+浏览器访问 `http://127.0.0.1:8000`；手机与电脑连同一 WiFi 时访问 `http://<电脑局域网IP>:8000`。
+
+命令行控制（也可双击 `控制设备.bat`）：
+
+```bash
+python tools/gizwits_control.py            # 查看一次设备状态
+python tools/gizwits_control.py fan on     # 开风扇
+python tools/gizwits_control.py led off    # 关 RGB 灯
+python tools/gizwits_control.py monitor    # 持续刷新
+```
+
+首次运行会提示输入机智云账号密码（也可用环境变量 `GIZWITS_USER` / `GIZWITS_PASSWORD` 提供），登录令牌缓存在 `tools/.gizwits_token.json`，该文件不入库。
+
 ## 辅助工具
 
 - `网页控制台/index.html`：本地网页版监控与控制界面
@@ -89,4 +118,6 @@
 
 ## 说明
 
-仓库中的 `PRODUCT_KEY` / `PRODUCT_SECRET` 为设备端接入机智云所需的标识，仅对应本产品，不含任何账号与密码信息。论文、开题报告等个人文档未包含在本仓库中。
+- `PRODUCT_KEY` / `PRODUCT_SECRET` 为设备端接入机智云所需的产品标识，仅对应本产品，不含任何账号与密码。
+- 云端功能依赖本项目在机智云平台创建的产品与已绑定设备，他人复现需自建产品并替换上述标识，否则只能本地采集与显示。
+- 论文、开题报告等个人文档未包含在本仓库中。

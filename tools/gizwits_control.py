@@ -19,6 +19,7 @@
 首次使用只需要改下面 APP_ID 一行。
 """
 
+import getpass
 import json
 import os
 import ssl
@@ -38,9 +39,9 @@ APP_ID = "42a7563f305342ae805cbb21d968a0ce"          # 开发者中心 -> 产品
 PRODUCT_KEY = "4be4c57caf4d41d5bcc2588516cf18d8"
 MAC = "40f520337cd9"
 
-# 智慧云账号（已经用接口注册好了，手机 App 也用这个账号登录，两边就是同一台设备）
-USERNAME = "dimo_pc"
-PASSWORD = "Dimo123456"
+# 账号密码不写进代码：优先读环境变量，没设置就在运行时提示输入
+USERNAME = os.environ.get("GIZWITS_USER", "")
+PASSWORD = os.environ.get("GIZWITS_PASSWORD", "")
 # =====================================================
 
 BASE = "https://api.gizwits.com"
@@ -114,9 +115,16 @@ def load_token():
 
 def login():
     """登录，拿 User-Token"""
+    global USERNAME, PASSWORD
+
     token = load_token()
     if token:
         return token
+
+    if not USERNAME:
+        USERNAME = input("机智云账号: ").strip()
+    if not PASSWORD:
+        PASSWORD = getpass.getpass("机智云密码: ")
 
     print("[*] 账号 %s 登录中 ..." % USERNAME)
     st, js = http("POST", "/app/login",
@@ -126,7 +134,7 @@ def login():
     token = js.get("token")
     if not token:
         print("[X] 登录失败，返回：%s" % json.dumps(js, ensure_ascii=False))
-        print("    检查脚本开头的 APP_ID / USERNAME / PASSWORD")
+        print("    检查 APP_ID，以及机智云账号密码（环境变量或运行时输入）")
         sys.exit(1)
 
     save_token(token, js.get("uid"))
@@ -158,7 +166,7 @@ def find_device(token):
 
 def bind_device(token):
     print("[!] 接口绑定需要签名，这里不做。请用手机 App 绑定：")
-    print("    1) App 退出登录，改用账号 %s / 密码 %s 登录" % (USERNAME, PASSWORD))
+    print("    1) App 退出登录，改用你自己的机智云账号登录")
     print("    2) 在 App 里绑定设备 %s" % MAC)
     print("    3) 回来再运行本脚本")
     return False
