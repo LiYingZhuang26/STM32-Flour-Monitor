@@ -1,0 +1,49 @@
+# Keil 编译产物
+OBJ/
+Listings/
+DebugConfig/
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.htm
+*.lnp
+*.sct
+*.dep
+*.iex
+*.lst
+*.map
+
+# Keil 工程用户本地文件
+*.uvguix.*
+*.bak
+
+# 构建日志
+build_log*.txt
+build*.log
+
+# Node.js
+node_modules/
+package-lock.json
+
+# Python
+__pycache__/
+*.pyc
+.gizwits_token.json
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 临时脚本
+_tmp_*.ps1
+gen_report.js
+serial_logger.py
+
+# 压缩包（保留源码就行）
+*.zip
+
+# 数据日志
+*.jsonl

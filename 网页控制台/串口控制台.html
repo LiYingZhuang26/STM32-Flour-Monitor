@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STM32 串口测试控制台</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; background: #1e1f26; color: #e6e6e6; padding: 20px; max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 22px; margin-bottom: 6px; }
+  .sub { color: #9aa0a6; font-size: 13px; margin-bottom: 18px; }
+  .bar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  button { cursor: pointer; border: none; border-radius: 6px; padding: 10px 16px; font-size: 14px; background: #3c4043; color: #fff; }
+  button:hover { filter: brightness(1.15); }
+  button.on { background: #22a05a; }
+  button.off { background: #a03c3c; }
+  button.primary { background: #2a7de1; }
+  #status { font-size: 14px; }
+  .status-ok { color: #22c55e; }
+  .status-err { color: #ef4444; }
+  .group { background: #2a2c33; border-radius: 10px; padding: 16px; margin-bottom: 18px; }
+  .group h2 { font-size: 15px; margin-bottom: 12px; color: #cfd3d8; border-left: 3px solid #2a7de1; padding-left: 8px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .row:last-child { margin-bottom: 0; }
+  .hint { color: #f0b429; font-size: 13px; margin-bottom: 12px; }
+  pre { background: #17181d; border-radius: 6px; padding: 12px; font-size: 13px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; min-height: 60px; max-height: 220px; overflow-y: auto; line-height: 1.5; }
+  .label { display: inline-block; min-width: 90px; color: #9aa0a6; font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>STM32 串口测试控制台</h1>
+  <div class="sub">通过 USB 转串口（接 PA9 / 共地）直接控制各执行器，验证模块是否正常。波特率 9600。</div>
+
+  <div class="bar">
+    <button id="btnConnect" class="primary">连接串口</button>
+    <button id="btnDisconnect">断开</button>
+    <span id="status">未连接</span>
+  </div>
+
+  <div class="group">
+    <h2>模式切换（先切到手动模式再测执行器）</h2>
+    <div class="hint">提示：自动模式下传感器阈值会自动覆盖风扇/加湿状态，测试各执行器前请先点「手动模式」。</div>
+    <div class="row">
+      <button class="on" onclick="sendCmd('mode',0)">自动模式</button>
+      <button class="off" onclick="sendCmd('mode',1)">手动模式</button>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>风扇</h2>
+    <div class="row">
+      <button class="on" onclick="sendCmd('fan',1)">开风扇</button>
+      <button class="off" onclick="sendCmd('fan',0)">关风扇</button>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>警报（蜂鸣器）</h2>
+    <div class="row">
+      <button class="on" onclick="sendCmd('beep',1)">开警报</button>
+      <button class="off" onclick="sendCmd('beep',0)">关警报</button>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>RGB 灯</h2>
+    <div class="row">
+      <button class="on" onclick="sendCmd('led',1)">开灯</button>
+      <button class="off" onclick="sendCmd('led',0)">关灯</button>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>加湿器</h2>
+    <div class="row">
+      <button class="on" onclick="sendCmd('hum',1)">开加湿</button>
+      <button class="off" onclick="sendCmd('hum',0)">关加湿</button>
+    </div>
+  </div>
+
+  <div class="group">
+    <h2>接收数据（每 5 秒一条）</h2>
+    <pre id="data">等待数据...</pre>
+  </div>
+
+  <div class="group">
+    <h2>操作日志</h2>
+    <pre id="log"></pre>
+  </div>
+
+<script>
+let port = null;
+let reader = null;
+
+function log(msg) {
+  const el = document.getElementById('log');
+  const t = new Date().toTimeString().slice(0,8);
+  el.textContent += '[' + t + '] ' + msg + '\n';
+  el.scrollTop = el.scrollHeight;
+}
+
+function setStatus(text, ok) {
+  const el = document.getElementById('status');
+  el.textContent = text;
+  el.className = ok ? 'status-ok' : (ok === false ? 'status-err' : '');
+}
+
+async function connect() {
+  if (!('serial' in navigator)) {
+    setStatus('当前浏览器不支持 Web Serial。请用 Edge/Chrome 打开，并且需要用 http://localhost 访问（不能直接用 file:// 双击）', false);
+    log('错误：浏览器不支持 Web Serial（navigator.serial 不存在）');
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600 });
+    setStatus('已连接', true);
+    log('串口已打开 @ 9600');
+    readLoop();
+  } catch (e) {
+    setStatus('连接失败：' + e, false);
+    log('连接失败：' + e);
+  }
+}
+
+async function readLoop() {
+  const decoder = new TextDecoder();
+  let buf = '';
+  while (port && port.readable) {
+    let value, done;
+    try {
+      const r = await port.readable.getReader().read();
+      value = r.value; done = r.done;
+      r.releaseLock && typeof r.releaseLock === 'function' && r.releaseLock();
+    } catch (e) {
+      break;
+    }
+    if (done) break;
+    buf += decoder.decode(value, {stream:true});
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (line) handleData(line);
+    }
+  }
+}
+
+function handleData(line) {
+  const t = new Date().toTimeString().slice(0,8);
+  let readable = line;
+  try {
+    const d = JSON.parse(line);
+    const mode = (d.mode === 1) ? '手动' : '自动';
+    readable = '温度=' + (d.t ?? '--') + ' 湿度=' + (d.h ?? '--') + '% PM2.5=' + (d.pm ?? '--')
+      + ' 烟雾=' + (d.sm ?? '--') + ' 光照=' + (d.lux ?? '--')
+      + ' | 风扇' + (d.fan ? '开' : '关') + ' 加湿' + (d.hum ? '开' : '关')
+      + ' 灯' + (d.led ? '开' : '关') + ' 蜂鸣' + (d.beep ? '开' : '关')
+      + ' [' + mode + ']';
+  } catch (e) {}
+  const el = document.getElementById('data');
+  el.textContent = '[' + t + '] ' + readable;
+  log('收到: ' + readable);
+}
+
+function sendCmd(key, val) {
+  if (!port || !port.writable) {
+    setStatus('未连接串口，请先点「连接串口」', false);
+    log('发送失败：未连接串口');
+    return;
+  }
+  const cmd = '<' + JSON.stringify({d: key, v: val}) + '>\n';
+  const enc = new TextEncoder();
+  const writer = port.writable.getWriter();
+  writer.write(enc.encode(cmd)).catch(e => log('发送出错: ' + e));
+  writer.releaseLock();
+  log('发送: <{"d":"' + key + '","v":' + val + '}>');
+}
+
+document.getElementById('btnConnect').addEventListener('click', connect);
+document.getElementById('btnDisconnect').addEventListener('click', async () => {
+  try { if (reader) { await reader.cancel(); reader = null; } } catch (e) {}
+  try { if (port) { await port.close(); } } catch (e) {}
+  port = null;
+  setStatus('已断开', false);
+  log('已断开串口');
+});
+</script>
+</body>
+</html>

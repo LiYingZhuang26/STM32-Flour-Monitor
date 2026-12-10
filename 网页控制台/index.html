@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>面粉厂环境监测系统</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  :root{
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0;
+    --muted:#94a3b8; --green:#22c55e; --red:#ef4444; --blue:#3b82f6;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--txt); padding:16px; min-height:100vh;
+  }
+  h1{font-size:20px;text-align:center;margin:6px 0 14px}
+  .bar{
+    display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;
+    margin-bottom:16px;
+  }
+  .bar input{
+    background:var(--card);border:1px solid var(--line);color:var(--txt);
+    padding:9px 12px;border-radius:8px;font-size:14px;min-width:280px;
+  }
+  .bar button{
+    background:var(--blue);color:#fff;border:none;padding:10px 16px;
+    border-radius:8px;font-size:14px;cursor:pointer;
+  }
+  .bar button.off{background:var(--red)}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--red);margin-right:4px}
+  .dot.on{background:var(--green)}
+  .status{font-size:13px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center}
+  .card .label{font-size:12px;color:var(--muted);margin-bottom:8px}
+  .card .val{font-size:30px;font-weight:700}
+  .card .unit{font-size:12px;color:var(--muted)}
+  h2{font-size:15px;margin:6px 0 10px;color:var(--muted)}
+  .ctrl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+  .switch{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center;cursor:pointer;user-select:none;transition:.15s}
+  .switch .name{font-size:15px;margin-bottom:8px}
+  .switch .state{font-size:13px;color:var(--muted)}
+  .switch.on{border-color:var(--green)}
+  .switch.on .state{color:var(--green)}
+  .log{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-family:monospace;font-size:12px;height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--muted)}
+  .mods{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-bottom:18px;font-size:13px}
+  .mod{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+  .mod:last-child{border-bottom:none}
+  .mod .name{width:110px;flex-shrink:0}
+  .mod .val{flex:1}
+  .mod .time{color:var(--muted);font-size:12px}
+  .mod .flag{font-weight:600}
+  .ok{color:var(--green)}
+  .bad{color:var(--red)}
+  .hint{font-size:12px;color:var(--muted);text-align:center;margin-top:10px}
+</style>
+</head>
+<body>
+  <h1>面粉厂环境监测系统</h1>
+
+  <div class="bar">
+    <input id="broker" value="wss://broker.emqx.io:8084/mqtt" placeholder="MQTT WebSocket 地址">
+    <button id="btnConnect" onclick="toggleConnect()">连接</button>
+    <span class="status"><span class="dot" id="dot"></span><span id="statusText">未连接</span></span>
+  </div>
+
+  <div class="grid">
+    <div class="card"><div class="label">温度</div><div class="val"><span id="v_t">--</span></div><div class="unit">℃</div></div>
+    <div class="card"><div class="label">湿度</div><div class="val"><span id="v_h">--</span></div><div class="unit">%</div></div>
+    <div class="card"><div class="label">PM2.5 / 粉尘</div><div class="val"><span id="v_pm">--</span></div><div class="unit">μg/m³</div><div class="unit" id="v_dw" style="font-size:11px;margin-top:4px">探头 --</div></div>
+    <div class="card"><div class="label">烟雾浓度</div><div class="val"><span id="v_sm">--</span></div><div class="unit">ppm</div></div>
+    <div class="card"><div class="label">光照强度</div><div class="val"><span id="v_lux">--</span></div><div class="unit">lux</div></div>
+  </div>
+
+  <h2>设备控制</h2>
+  <div class="ctrl" id="ctrl"></div>
+
+  <h2>模块状态（是否收到数据）</h2>
+  <div class="mods" id="mods"></div>
+
+  <h2>消息日志</h2>
+  <div class="log" id="log"></div>
+  <div class="hint">设备端请使用相同 topic：上行 <b>flourmill/lyj/data</b> · 下行 <b>flourmill/lyj/cmd</b></div>
+
+<script>
+  const TOPIC_UP   = "flourmill/lyj/data";
+  const TOPIC_DOWN = "flourmill/lyj/cmd";
+
+  // 可控制设备：key = 下行 JSON 里的 d 值
+  const DEVICES = [
+    { key:"fan",  label:"风扇" },
+    { key:"hum",  label:"加湿器" },
+    { key:"led",  label:"RGB 灯" },
+    { key:"beep", label:"蜂鸣器" },
+    { key:"mode", label:"模式(自动/手动)" },
+  ];
+
+  let client = null;
+  let devState = {};
+
+  // 模块状态：记录每个传感器字段最近一次收到数据的时间和值
+  const MODULES = [
+    { k:"t",  label:"温度" },
+    { k:"h",  label:"湿度" },
+    { k:"pm", label:"PM2.5 / 粉尘" },
+    { k:"sm", label:"烟雾浓度" },
+    { k:"lux", label:"光照强度" }
+  ];
+  const TIMEOUT = 15000; // 15 秒没收到新数据视为超时
+  const lastData = {};
+
+  const $ = id => document.getElementById(id);
+
+  function log(msg){
+    const el = $("log");
+    el.textContent += "[" + new Date().toLocaleTimeString() + "] " + msg + "\n";
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function renderModules(){
+    const box = $("mods");
+    box.innerHTML = "";
+    const now = Date.now();
+    MODULES.forEach(m => {
+      const rec = lastData[m.k];
+      let ok = false, flag = "无数据", val = "--", tm = "--";
+      if(rec){
+        val = rec.v;
+        tm = new Date(rec.ts).toLocaleTimeString();
+        if(now - rec.ts <= TIMEOUT){ ok = true; flag = "正常"; }
+        else { flag = "超时"; }
+      }
+      const row = document.createElement("div");
+      row.className = "mod";
+      row.innerHTML =
+        '<span class="dot'+(ok?' on':'')+'"></span>'+
+        '<span class="name">'+m.label+'</span>'+
+        '<span class="val">'+val+'</span>'+
+        '<span class="time">'+tm+'</span>'+
+        '<span class="flag '+(ok?'ok':'bad')+'">'+flag+'</span>';
+      box.appendChild(row);
+    });
+  }
+
+  function renderControls(){
+    const box = $("ctrl");
+    box.innerHTML = "";
+    DEVICES.forEach(d => {
+      const s = document.createElement("div");
+      s.className = "switch";
+      s.id = "sw_" + d.key;
+      s.innerHTML = '<div class="name">' + d.label + '</div><div class="state">关</div>';
+      s.onclick = () => toggleDevice(d.key);
+      box.appendChild(s);
+    });
+  }
+
+  function setStateUI(key, on){
+    devState[key] = on;
+    const el = $("sw_" + key);
+    if(!el) return;
+    el.classList.toggle("on", !!on);
+    el.querySelector(".state").textContent = on ? "开" : "关";
+  }
+
+  function toggleDevice(key){
+    const next = devState[key] ? 0 : 1;
+    sendCmd(key, next);
+  }
+
+  function sendCmd(key, val){
+    if(!client || !client.connected){
+      log("未连接，无法发送命令");
+      return;
+    }
+    const msg = JSON.stringify({ d:key, v:val });
+    client.publish(TOPIC_DOWN, msg);
+    log("下发 → " + msg);
+  }
+
+  function toggleConnect(){
+    if(client && client.connected){ client.end(); return; }
+    connect();
+  }
+
+  function connect(){
+    const url = $("broker").value.trim();
+    log("连接 MQTT: " + url);
+    client = mqtt.connect(url, { clientId:"fm_web_" + Math.random().toString(16).slice(2) });
+
+    client.on("connect", () => {
+      $("dot").classList.add("on");
+      $("statusText").textContent = "已连接";
+      $("btnConnect").textContent = "断开";
+      $("btnConnect").classList.add("off");
+      client.subscribe(TOPIC_UP, err => {
+        log(err ? "订阅失败 " + err : "已订阅 " + TOPIC_UP);
+      });
+    });
+
+    client.on("message", (topic, payload) => {
+      const msg = payload.toString();
+      log("收到 [" + topic + "] " + msg);
+      if(topic === TOPIC_UP){
+        try{ updateData(JSON.parse(msg)); }catch(e){}
+      }
+    });
+
+    client.on("reconnect", () => log("重连中..."));
+    client.on("error", e => log("错误: " + (e.message || e)));
+    client.on("close", () => {
+      $("dot").classList.remove("on");
+      $("statusText").textContent = "未连接";
+      $("btnConnect").textContent = "连接";
+      $("btnConnect").classList.remove("off");
+    });
+  }
+
+  function updateData(d){
+    if(d.t   !== undefined){ $("v_t").textContent = d.t; lastData.t = {v:d.t, ts:Date.now()}; }
+    if(d.h   !== undefined){ $("v_h").textContent = d.h; lastData.h = {v:d.h, ts:Date.now()}; }
+    if(d.pm  !== undefined){ $("v_pm").textContent = d.pm; lastData.pm = {v:d.pm, ts:Date.now()}; }
+    if(d.dw  !== undefined){
+      $("v_dw").textContent = d.dw ? "探头需清洁" : ("探头 " + (d.dv ?? "--") + " mV");
+      $("v_dw").style.color = d.dw ? "#e11d48" : "";
+    }
+    if(d.sm  !== undefined){ $("v_sm").textContent = d.sm; lastData.sm = {v:d.sm, ts:Date.now()}; }
+    if(d.lux !== undefined){ $("v_lux").textContent = d.lux; lastData.lux = {v:d.lux, ts:Date.now()}; }
+    if(d.fan !== undefined) setStateUI("fan", d.fan);
+    if(d.hum !== undefined) setStateUI("hum", d.hum);
+    if(d.led !== undefined) setStateUI("led", d.led);
+    if(d.beep!== undefined) setStateUI("beep", d.beep);
+    if(d.mode!== undefined) setStateUI("mode", d.mode);
+  }
+
+  renderControls();
+  renderModules();
+  setInterval(renderModules, 2000);
+</script>
+</body>
+</html>
